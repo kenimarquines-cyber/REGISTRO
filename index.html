@@ -135,42 +135,56 @@ function extraerFilas(raw) {
   return [];
 }
 
-/* ---------- Lee Tbl_Maestros / Data ---------- */
+/* ---------- Lee DATA y PDV ---------- */
+
+let PERSONAL = [];
+let PUNTOS = [];
+
 async function cargarCatalogo() {
   try {
     const r = await fetch(CONFIG.urlMaestros, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}"
+      body: "{}",
+      cache: "no-store"
     });
 
     if (!r.ok) throw new Error("HTTP " + r.status);
 
     const raw = await r.json();
-    const rows = extraerFilas(raw);
 
-    const nombres = rows
-      .map(x => ({
-        n: val(x, "NOMBRE COMPLETO", "NOMBRE"),
-        c: val(x, "CARGO")
-      }))
-      .filter(x => x.n);
+    const personal = raw.personal;
+    const pdv = raw.pdv;
 
-    const cargos = uniq(rows.map(x => val(x, "CARGO")));
-    const puntos = uniq(rows.map(x => val(x, "PUNTO_VENTA", "PUNTO DE VENTA", "PUNTO")));
+    if (!Array.isArray(personal) || !Array.isArray(pdv)) {
+      throw new Error("La respuesta no contiene personal y pdv");
+    }
 
-    if (nombres.length) CAT.nombres = nombres;
-    if (cargos.length) CAT.cargos = cargos;
-    if (puntos.length) CAT.puntos = puntos;
+    PERSONAL = personal.map(x => ({
+      n: val(x, "Nombre", "NOMBRE COMPLETO"),
+      c: val(x, "Cargo"),
+      coordinador: val(x, "Coordinador")
+    })).filter(x => x.n);
 
-    console.log("Maestros filas:", rows);
-    console.log("Nombres:", CAT.nombres.length, "Puntos:", CAT.puntos.length);
+    PUNTOS = pdv.map(x => ({
+      codigo: val(x, "CodigoPDV", "CODIGO_PDV"),
+      nombre: val(x, "PuntoVenta", "PUNTO_VENTA"),
+      ciudad: val(x, "Ciudad"),
+      coordinador: val(x, "Coordinador")
+    })).filter(x => x.codigo && x.nombre && x.coordinador);
 
-    try {
-      localStorage.setItem(CKEY, JSON.stringify(CAT));
-    } catch (e) {}
+    CAT.nombres = PERSONAL;
+    CAT.cargos = uniq(PERSONAL.map(x => x.c));
+    CAT.puntos = [];
+
+    console.log("Personal cargado:", PERSONAL.length);
+    console.log("PDV cargados:", PUNTOS.length);
+
   } catch (e) {
-    console.error("Maestros:", e);
+    console.error("Error cargando DATA y PDV:", e);
+    $("msg").className = "err";
+    $("msg").textContent =
+      "No se pudieron cargar los datos del personal y los establecimientos.";
   }
 }
 
@@ -266,10 +280,72 @@ function autocompletar(input, fuente, alElegir){
   input.addEventListener("touchstart", mostrar);
   input.addEventListener("blur", ()=>setTimeout(()=>{ if(!tocando) list.style.display="none"; },150));
 }
-autocompletar($("nombre"), ()=>CAT.nombres.map(x=>({t:x.n,s:x.c,c:x.c})), i=>{ if(i.c) $("cargo").value=i.c; });
-autocompletar($("cargo"), ()=>CAT.cargos.map(t=>({t})));
-autocompletar($("punto"), ()=>CAT.puntos.map(t=>({t})));
-autocompletar($("material"), ()=>CAT.materiales.map(t=>({t})));
+/* ---------- Selección de persona y PDV ---------- */
+
+let personaSeleccionada = null;
+let puntoSeleccionado = null;
+
+autocompletar(
+  $("nombre"),
+  () => CAT.nombres.map(x => ({
+    t: x.n,
+    s: x.c,
+    c: x.c,
+    coordinador: x.coordinador
+  })),
+  i => {
+    personaSeleccionada = i;
+    puntoSeleccionado = null;
+
+    $("cargo").value = i.c;
+    $("punto").value = "";
+  }
+);
+
+autocompletar(
+  $("cargo"),
+  () => CAT.cargos.map(t => ({ t }))
+);
+
+autocompletar(
+  $("punto"),
+  () => {
+    if (!personaSeleccionada) return [];
+
+    return PUNTOS
+      .filter(x =>
+        norm(x.coordinador) ===
+        norm(personaSeleccionada.coordinador)
+      )
+      .map(x => ({
+        t: x.nombre,
+        s: `${x.codigo} | ${x.ciudad}`,
+        codigo: x.codigo,
+        coordinador: x.coordinador
+      }));
+  },
+  i => {
+    puntoSeleccionado = i;
+  }
+);
+
+autocompletar(
+  $("material"),
+  () => CAT.materiales.map(t => ({ t }))
+);
+
+/* Invalidar selecciones cuando se modifica el texto */
+
+$("nombre").addEventListener("input", () => {
+  personaSeleccionada = null;
+  puntoSeleccionado = null;
+  $("cargo").value = "";
+  $("punto").value = "";
+});
+
+$("punto").addEventListener("input", () => {
+  puntoSeleccionado = null;
+});
 // Cierra las listas al tocar fuera de ellas
 document.addEventListener("pointerdown", e=>{
   if(!e.target.closest(".ac")) document.querySelectorAll(".ac-list").forEach(l=>l.style.display="none");
@@ -315,6 +391,24 @@ async function reenviarPendientes(){
 $("fecha").valueAsDate = new Date();
 $("form").addEventListener("submit", async e=>{
   e.preventDefault();
+    if (
+    !personaSeleccionada ||
+    norm($("nombre").value) !== norm(personaSeleccionada.t)
+  ) {
+    $("msg").className = "err";
+    $("msg").textContent = "Selecciona un nombre válido de la lista.";
+    return;
+  }
+
+  if (
+    !puntoSeleccionado ||
+    norm($("punto").value) !== norm(puntoSeleccionado.t)
+  ) {
+    $("msg").className = "err";
+    $("msg").textContent =
+      "Selecciona un punto de venta válido de la lista.";
+    return;
+  }
 
   const btn = $("btn");
   const msg = $("msg");
@@ -349,6 +443,7 @@ $("form").addEventListener("submit", async e=>{
     }
 
     $("punto").value = "";
+    puntoSeleccionado = null;
     $("material").value = "";
     $("cantidad").value = "";
     $("foto").value = "";
