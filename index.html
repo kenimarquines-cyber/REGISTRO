@@ -10,6 +10,24 @@
 <link rel="apple-touch-icon" href="/logo.png">
 <title>Registro de instalación de material</title>
 <style>
+  #camara {
+  display: none;
+}
+
+.foto-box {
+  display: flex;
+  gap: 10px;
+}
+
+.foto-box .btn-foto {
+  flex: 1;
+  min-width: 0;
+}
+
+#nombreFoto {
+  display: block;
+  margin-top: 8px;
+}
   :root{--navy:#1f3a5f;--blue:#2f6db5;--bg:#f3f4f6;--line:#d5d9e0;--text:#1f2933;--muted:#6b7280;--ok:#2e7d4f;--err:#b3382c}
   *{box-sizing:border-box}
   body {
@@ -79,9 +97,23 @@
   </div>
 
   <label>Foto (obligatoria)</label>
-  <div class="foto-box"><button type="button" class="btn-foto" id="btnFoto">Elegir archivo</button><span id="nombreFoto">Ningún archivo seleccionado</span></div>
-  <input id="foto" type="file" accept="image/*">
-  <img id="preview" alt="Vista previa">
+
+<div class="foto-box">
+  <button type="button" class="btn-foto" id="btnCamara">
+    Tomar foto
+  </button>
+
+  <button type="button" class="btn-foto" id="btnFoto">
+    Elegir archivo
+  </button>
+</div>
+
+<span id="nombreFoto">Ningún archivo seleccionado</span>
+
+<input id="camara" type="file" accept="image/*" capture="environment">
+<input id="foto" type="file" accept="image/*">
+
+<img id="preview" alt="Vista previa">
 
   <button id="btn" type="submit" disabled>Guardar registro</button>
   <div id="msg"></div>
@@ -544,6 +576,20 @@ $("foto").addEventListener("change", e=>{
 });
 // El selector solo se abre al presionar el botón
 $("btnFoto").addEventListener("click", ()=>$("foto").click());
+$("btnCamara").addEventListener("click", () => {
+  $("camara").click();
+});
+
+$("camara").addEventListener("change", e => {
+  const archivo = e.target.files[0];
+  if (!archivo) return;
+
+  const transferencia = new DataTransfer();
+  transferencia.items.add(archivo);
+
+  $("foto").files = transferencia.files;
+  $("foto").dispatchEvent(new Event("change", { bubbles: true }));
+});
 $("foto").addEventListener("change", e=>{
   const f = e.target.files[0];
   $("nombreFoto").textContent = f ? f.name : "Ningún archivo seleccionado";
