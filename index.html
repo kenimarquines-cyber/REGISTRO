@@ -613,9 +613,29 @@ function actualizarBtn(){
 $("foto").addEventListener("change", actualizarBtn);
 
 /* ---------- Formulario ---------- */
-$("fecha").valueAsDate = new Date();
+/* ---------- Fecha mínima: hoy ---------- */
+
+function obtenerFechaHoy() {
+  const hoy = new Date();
+  const p = n => String(n).padStart(2, "0");
+
+  return `${hoy.getFullYear()}-${p(hoy.getMonth() + 1)}-${p(hoy.getDate())}`;
+}
+
+$("fecha").min = obtenerFechaHoy();
+$("fecha").value = obtenerFechaHoy();
+
 $("form").addEventListener("submit", async e=>{
   e.preventDefault();
+    // Actualizar la fecha mínima antes de guardar
+  $("fecha").min = obtenerFechaHoy();
+
+  if ($("fecha").value < obtenerFechaHoy()) {
+    $("msg").className = "err";
+    $("msg").textContent =
+      "No puedes registrar una instalación con una fecha anterior a hoy.";
+    return;
+  }
     if (
     !personaSeleccionada ||
     norm($("nombre").value) !== norm(personaSeleccionada.t)
