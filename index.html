@@ -534,7 +534,7 @@ if (
       cargo: $("cargo").value.trim(),
       fecha: $("fecha").value,
       cliente: $("cliente").value.trim(),
-      punto: $("punto").value.trim(),
+      punto: `${puntoSeleccionado.t} | ${puntoSeleccionado.codigo}`,
       material: $("material").value.trim(),
       cantidad: $("cantidad").value,
       foto: archivoFoto ? await comprimir(archivoFoto) : null
