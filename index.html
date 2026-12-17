@@ -88,8 +88,7 @@ const CONFIG = {
   urlMaestros: "https://defaultc69af4b4d53d465abdcf7041701dc8.79.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/17/workflows/bb0175226c5e41519e399294c61e120b/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=4ZPL-gSDnrGlWpe2tE5-O57IhMUsn2gwhB4EYPBHDo8",
   urlInventario: "https://defaultc69af4b4d53d465abdcf7041701dc8.79.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/25/workflows/0a90ab97fc8944e79cb460299d3a6ee8/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=_oL413AgKsEkEWCrr3bWbQIU4Teri6qLi-HjNfA1z4A",
   urlIngresos: "https://defaultc69af4b4d53d465abdcf7041701dc8.79.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/19/workflows/f1bb503bd8e74c8380b1d3a20610edbc/triggers/manual/paths/invoke?api-version=1",
-  urlGuardar: "https://defaultc69af4b4d53d465abdcf7041701dc8.79.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/18/workflows/c50ea28f6e3e4af7885b3bc04e7232c0/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TvFPIRj-1Lm-KFZ6ojyOCkWzF0HbNIeJHXU9r40iRfI",
-  urlClientes: "PEGA_AQUI_LA_URL_DEL_FLUJO_DE_CLIENTES"
+  urlGuardar: "https://defaultc69af4b4d53d465abdcf7041701dc8.79.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/18/workflows/c50ea28f6e3e4af7885b3bc04e7232c0/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=TvFPIRj-1Lm-KFZ6ojyOCkWzF0HbNIeJHXU9r40iRfI"
 };
 /* ========================================================================== */
 
@@ -172,11 +171,20 @@ async function cargarCatalogo() {
     })).filter(x => x.n);
 
     PUNTOS = pdv.map(x => ({
-      codigo: val(x, "CodigoPDV", "CODIGO_PDV"),
-      nombre: val(x, "PuntoVenta", "PUNTO_VENTA"),
-      ciudad: val(x, "Ciudad"),
-      coordinador: val(x, "Coordinador")
-    })).filter(x => x.codigo && x.nombre && x.coordinador);
+  codigo: val(x, "CodigoPDV", "CODIGO_PDV"),
+  nombre: val(x, "PuntoVenta", "PUNTO_VENTA"),
+  ciudad: val(x, "Ciudad"),
+  coordinador: val(x, "Coordinador"),
+  cliente: val(x, "Cliente", "CLIENTE")
+})).filter(x =>
+  x.codigo &&
+  x.nombre &&
+  x.coordinador &&
+  x.cliente
+);
+
+CAT.clientes = [];
+
 
     CAT.nombres = PERSONAL;
     CAT.cargos = uniq(PERSONAL.map(x => x.c));
@@ -260,31 +268,7 @@ async function cargarInventario() {
 }
 
 /* ---------- Lee Clientes (vía flujo) ---------- */
-async function cargarClientes() {
-  try {
-    const respCli = await fetch(CONFIG.urlClientes, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: "{}"
-    });
 
-    if (!respCli.ok) throw new Error("HTTP " + respCli.status);
-
-    const rawCli = await respCli.json();
-    const cliRows = extraerFilas(rawCli);
-
-    const clientes = uniq(
-      cliRows.map(x => val(x, "Cliente", "CLIENTE"))
-    );
-
-    if (clientes.length) {
-      CAT.clientes = clientes;
-      try {
-        localStorage.setItem(CKEY, JSON.stringify(CAT));
-      } catch (e) {}
-    }
 
     console.log("Clientes:", CAT.clientes);
   } catch (e) {
@@ -319,10 +303,13 @@ function autocompletar(input, fuente, alElegir){
   input.addEventListener("touchstart", mostrar);
   input.addEventListener("blur", ()=>setTimeout(()=>{ if(!tocando) list.style.display="none"; },150));
 }
-/* ---------- Selección de persona y PDV ---------- */
+/* ---------- Selección de persona, cliente y PDV ---------- */
 
 let personaSeleccionada = null;
+let clienteSeleccionado = null;
 let puntoSeleccionado = null;
+
+/* ---------- Nombre ---------- */
 
 autocompletar(
   $("nombre"),
@@ -334,61 +321,133 @@ autocompletar(
   })),
   i => {
     personaSeleccionada = i;
+    clienteSeleccionado = null;
     puntoSeleccionado = null;
 
     $("cargo").value = i.c;
+    $("cliente").value = "";
     $("punto").value = "";
   }
 );
+
+/* ---------- Cargo ---------- */
 
 autocompletar(
   $("cargo"),
   () => CAT.cargos.map(t => ({ t }))
 );
 
-autocompletar(
-  $("punto"),
-  () => {
-    if (!personaSeleccionada) return [];
-
-    return PUNTOS
-      .filter(x =>
-        norm(x.coordinador) ===
-        norm(personaSeleccionada.coordinador)
-      )
-      .map(x => ({
-        t: x.nombre,
-        s: `${x.codigo} | ${x.ciudad}`,
-        codigo: x.codigo,
-        coordinador: x.coordinador
-      }));
-  },
-  i => {
-    puntoSeleccionado = i;
-  }
-);
+/* ---------- Cliente filtrado por coordinador ---------- */
 
 autocompletar(
   $("cliente"),
-  () => CAT.clientes.map(t => ({ t }))
+  () => {
+
+    if (!personaSeleccionada) return [];
+
+    const clientes = uniq(
+      PUNTOS
+        .filter(x =>
+          norm(x.coordinador) ===
+          norm(personaSeleccionada.coordinador)
+        )
+        .map(x => x.cliente)
+    );
+
+    return clientes.map(t => ({ t }));
+
+  },
+  i => {
+
+    clienteSeleccionado = i.t;
+    puntoSeleccionado = null;
+
+    $("punto").value = "";
+
+  }
 );
+
+/* ---------- PDV filtrado por coordinador y cliente ---------- */
+
+autocompletar(
+  $("punto"),
+  () => {
+
+    if (!personaSeleccionada || !clienteSeleccionado) {
+      return [];
+    }
+
+    return PUNTOS
+      .filter(x =>
+
+        norm(x.coordinador) ===
+        norm(personaSeleccionada.coordinador)
+
+        &&
+
+        norm(x.cliente) ===
+        norm(clienteSeleccionado)
+
+      )
+      .map(x => ({
+
+        t: x.nombre,
+
+        s: `${x.codigo} | ${x.ciudad} | ${x.cliente}`,
+
+        codigo: x.codigo,
+        ciudad: x.ciudad,
+        cliente: x.cliente,
+        coordinador: x.coordinador
+
+      }));
+
+  },
+  i => {
+
+    puntoSeleccionado = i;
+
+  }
+);
+
+/* ---------- Material ---------- */
 
 autocompletar(
   $("material"),
   () => CAT.materiales.map(t => ({ t }))
 );
 
-/* Invalidar selecciones cuando se modifica el texto */
+/* ---------- Limpiar selecciones al cambiar nombre ---------- */
 
 $("nombre").addEventListener("input", () => {
+
   personaSeleccionada = null;
+  clienteSeleccionado = null;
   puntoSeleccionado = null;
+
   $("cargo").value = "";
+  $("cliente").value = "";
   $("punto").value = "";
+
 });
 
-$("punto").addEventListener("input", () => {
+/* ---------- Limpiar PDV al cambiar cliente ---------- */
+
+$("cliente").addEventListener("input", () => {
+
+  clienteSeleccionado = null;
   puntoSeleccionado = null;
+
+  $("punto").value = "";
+
+});
+
+/* ---------- Invalidar PDV al modificar su nombre ---------- */
+
+$("punto").addEventListener("input", () => {
+
+  puntoSeleccionado = null;
+
 });
 // Cierra las listas al tocar fuera de ellas
 document.addEventListener("pointerdown", e=>{
@@ -445,14 +504,28 @@ $("form").addEventListener("submit", async e=>{
   }
 
   if (
-    !puntoSeleccionado ||
-    norm($("punto").value) !== norm(puntoSeleccionado.t)
-  ) {
-    $("msg").className = "err";
-    $("msg").textContent =
-      "Selecciona un punto de venta válido de la lista.";
-    return;
-  }
+  !clienteSeleccionado ||
+  norm($("cliente").value) !== norm(clienteSeleccionado)
+) {
+  $("msg").className = "err";
+  $("msg").textContent =
+    "Selecciona un cliente válido de la lista.";
+  return;
+}
+
+if (
+  !puntoSeleccionado ||
+  norm($("punto").value) !== norm(puntoSeleccionado.t) ||
+  norm(puntoSeleccionado.coordinador) !==
+    norm(personaSeleccionada.coordinador) ||
+  norm(puntoSeleccionado.cliente) !==
+    norm(clienteSeleccionado)
+) {
+  $("msg").className = "err";
+  $("msg").textContent =
+    "Selecciona un punto de venta válido para este cliente.";
+  return;
+}
 
   const btn = $("btn");
   const msg = $("msg");
@@ -505,7 +578,12 @@ $("form").addEventListener("submit", async e=>{
 
 /* ---------- Inicio ---------- */
 showPend();
-Promise.all([cargarCatalogo(), cargarInventario(), cargarClientes()]).then(reenviarPendientes);
+
+Promise.all([
+  cargarCatalogo(),
+  cargarInventario()
+]).then(reenviarPendientes);
+
 window.addEventListener("online", reenviarPendientes);
 </script>
 </body>
